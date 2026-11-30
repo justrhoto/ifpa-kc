@@ -5,6 +5,11 @@ on:
     # Every 6 hours; IFPA results are usually submitted within a few days.
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the standings without publishing to Pages
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -31,25 +36,50 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Restore tournament results cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: results_cache.json
           key: results-${{ github.run_id }}
           restore-keys: results-
+
+      - name: Restore standings cache
+        uses: actions/cache/restore@v4
+        with:
+          path: standings_cache.json
+          key: standings-${{ github.run_id }}
+          restore-keys: standings-
 
       - name: Build standings
         env:
           IFPA_API_KEY: ${{ secrets.IFPA_API_KEY }}
         run: python kc_tournaments.py --json site/data.json --archive site/data --top 100
 
+      # Save even when the build fails, so the next run keeps what this one fetched.
+      - name: Save tournament results cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: results_cache.json
+          key: results-${{ github.run_id }}
+
+      - name: Save standings cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: standings_cache.json
+          key: standings-${{ github.run_id }}
+
       - uses: actions/configure-pages@v5
+        if: ${{ !inputs.dry_run }}
 
       - uses: actions/upload-pages-artifact@v3
+        if: ${{ !inputs.dry_run }}
         with:
           path: site
 
   deploy:
     needs: build
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -4,5 +4,6 @@ __pycache__/
 .vscode/launch.json
 mycache.pickle
 results_cache.json
+standings_cache.json
 site/data.json
 site/data/
