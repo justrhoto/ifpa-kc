@@ -5,6 +5,11 @@ on:
     # Every 6 hours; IFPA results are usually submitted within a few days.
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the standings without publishing to Pages
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -43,13 +48,16 @@ jobs:
         run: python kc_tournaments.py --json site/data.json --archive site/data --top 100
 
       - uses: actions/configure-pages@v5
+        if: ${{ !inputs.dry_run }}
 
       - uses: actions/upload-pages-artifact@v3
+        if: ${{ !inputs.dry_run }}
         with:
           path: site
 
   deploy:
     needs: build
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

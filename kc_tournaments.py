@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 KC_LATITUDE = 39.099724
 KC_LONGITUDE = -94.578331
@@ -15,6 +17,32 @@ PLAYER_BATCH_SIZE = 50
 CACHE_FILE = Path('results_cache.json')
 # Results for recent events can still be corrected, so only cache older ones.
 CACHE_MIN_AGE = timedelta(days=14)
+# (connect, read) seconds; the IFPA API can be slow to answer searches.
+TIMEOUT = (10, 30)
+
+
+def make_session() -> requests.Session:
+    """Make an HTTP session that retries slow or failing IFPA requests
+
+    Timeouts, dropped connections and 5xx responses are retried up to
+    4 times, waiting 2, 4, 8 and then 16 seconds between attempts.
+
+    Returns:
+        requests.Session: Session to use for every IFPA API call
+    """
+    retry = Retry(
+        total=4,
+        backoff_factor=2,
+        status_forcelist=(500, 502, 503, 504),
+        allowed_methods=('GET',),
+        raise_on_status=False,
+    )
+    session = requests.Session()
+    session.mount('https://', HTTPAdapter(max_retries=retry))
+    return session
+
+
+SESSION = make_session()
 
 
 def parse_args() -> argparse.Namespace:
@@ -110,7 +138,7 @@ def get_tournaments(api_key: str, year: int, radius: int) -> dict:
         'api_key': api_key,
     }
     url = 'https://api.ifpapinball.com/tournament/search'
-    response = requests.get(url, params=payload, timeout=10)
+    response = SESSION.get(url, params=payload, timeout=TIMEOUT)
     response.raise_for_status()
     return response.json()
 
@@ -136,7 +164,7 @@ def get_tournament_results(
         return cache[tournament_id]
 
     url = f'https://api.ifpapinball.com/tournament/{tournament_id}/results'
-    response = requests.get(url, params={'api_key': api_key}, timeout=10)
+    response = SESSION.get(url, params={'api_key': api_key}, timeout=TIMEOUT)
     if not response.ok:
         return None
     results = response.json()
@@ -164,7 +192,7 @@ def get_player_photos(api_key: str, player_ids: list[str]) -> dict:
         payload = {'api_key': api_key, 'players': ','.join(batch)}
         url = 'https://api.ifpapinball.com/player'
         try:
-            response = requests.get(url, params=payload, timeout=20)
+            response = SESSION.get(url, params=payload, timeout=TIMEOUT)
             response.raise_for_status()
             players = response.json().get('player', [])
         except (requests.RequestException, ValueError):
